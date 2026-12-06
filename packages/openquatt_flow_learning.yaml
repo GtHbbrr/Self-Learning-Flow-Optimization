@@ -360,3 +360,142 @@ input_number:
     min: 0
     max: 500
     step: 1
+
+automation:
+  - id: '1779999999001'
+    alias: Reset Defrost COP Carnot & Flow Learning bij start defrost
+    description: Logt cyclusrendement (Carnot42 + Eta_II kamer), werkt Welford-statistiek bij en kiest optioneel volgende test-iPWM
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.openquatt_hp1_bottom_plate_heater
+        to: 'on'
+      - trigger: state
+        entity_id: binary_sensor.openquatt_hp1_4_way_valve
+        to: 'on'
+      - trigger: template
+        value_template: >
+          {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
+          {{ start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.openquatt_working_mode', 'Heating') }}
+    conditions:
+      - condition: template
+        value_template: >
+          {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
+          {% set is_defrost = is_state('binary_sensor.openquatt_hp1_defrost', 'on') %}
+          {% set is_90min = start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.openquatt_working_mode', 'Heating') %}
+          {{ is_defrost or is_90min }}
+      - condition: template
+        value_template: >
+          {{ this.attributes.last_triggered is none or (as_timestamp(now()) - as_timestamp(this.attributes.last_triggered)) > 600 }}
+    actions:
+      - variables:
+          vorige_score: "{{ states('sensor.defrost_cop_carnot42_prc') | float(0) | round(1) }}"
+          eta_ii_kamer: "{{ states('sensor.defrost_eta_ii_kamer_prc') | float(0) | round(2) }}"
+          geleverde_warmte: "{{ states('sensor.defrost_totaal_kwh_output') | float(0) | round(2) }}"
+          doel_warmte: "{{ states('sensor.defrost_totaal_ecarnot42') | float(0) | round(2) }}"
+          start_ts: "{{ state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) }}"
+          duur_minuten: >
+            {% if start_ts > 0 %}
+              {{ ((as_timestamp(now()) - start_ts) / 60) | round(0) | int }}
+            {% else %}
+              0
+            {% endif %}
+          gem_vermogen_w: >
+            {% if duur_minuten > 0 %}
+              {{ (geleverde_warmte * 1000 / (duur_minuten / 60)) | round(0) | int }}
+            {% else %}
+              0
+            {% endif %}
+          toutside_som: "{{ states('sensor.defrost_totaal_toutside') | float(0) }}"
+          gem_buitentemp: >
+            {% if duur_minuten > 0 and toutside_som != 0 %}
+              {{ (toutside_som / (duur_minuten / 60)) | round(1) }}
+            {% else %}
+              {{ states('sensor.openquatt_hp1_outside_temperature') | float(0) | round(1) }}
+            {% endif %}
+          ipwm_nu: "{{ states('number.openquatt_manual_ipwm') | int(608) }}"
+          stap: >
+            {% if ipwm_nu >= 580 %}608
+            {% elif ipwm_nu >= 525 %}555
+            {% else %}500{% endif %}
+          klasse: "{{ 'hoog' if gem_vermogen_w > 3200 else 'laag' }}"
+
+      # 1. Sla cyclus op in het leermodel als duur tussen 35 en 180 minuten lag en Eta_II geldig is
+      - if:
+          - condition: template
+            value_template: "{{ duur_minuten >= 35 and 180 >= duur_minuten and eta_ii_kamer > 60 and 140 > eta_ii_kamer }}"
+        then:
+          - variables:
+              n_ent: "input_number.oq_n_{{ klasse }}_{{ stap }}"
+              eta_ent: "input_number.oq_eta_{{ klasse }}_{{ stap }}"
+              m2_ent: "input_number.oq_m2_{{ klasse }}_{{ stap }}"
+              oud_n: "{{ states(n_ent) | int(0) }}"
+              oud_mean: "{{ states(eta_ent) | float(0) }}"
+              oud_m2: "{{ states(m2_ent) | float(0) }}"
+              nieuw_n: "{{ oud_n + 1 }}"
+              delta1: "{{ eta_ii_kamer - oud_mean }}"
+              nieuw_mean: "{{ oud_mean + (delta1 / nieuw_n) }}"
+              delta2: "{{ eta_ii_kamer - nieuw_mean }}"
+              nieuw_m2: "{{ oud_m2 + (delta1 * delta2) }}"
+          - action: input_number.set_value
+            target:
+              entity_id: "{{ n_ent }}"
+            data:
+              value: "{{ nieuw_n }}"
+          - action: input_number.set_value
+            target:
+              entity_id: "{{ eta_ent }}"
+            data:
+              value: "{{ nieuw_mean | round(3) }}"
+          - action: input_number.set_value
+            target:
+              entity_id: "{{ m2_ent }}"
+            data:
+              value: "{{ nieuw_m2 | round(4) }}"
+
+      # 2. Log melding in Home Assistant notificaties
+      - action: notify.persistent_notification
+        data:
+          title: "OpenQuatt Defrost Start ({{ stap }} iPWM)"
+          message: "Cyclus ({{ duur_minuten }} min, {{ gem_vermogen_w }}W): {{ vorige_score }}% Carnot42 | Eta_II kamer: {{ eta_ii_kamer }}% | Output: {{ geleverde_warmte }} kWh | Gem. Tbuiten: {{ gem_buitentemp }}°C"
+
+      # 3. Kies volgende test-iPWM (ALLEEN als schakelaar oq_flow_learning_actief op ON staat)
+      - if:
+          - condition: state
+            entity_id: input_boolean.oq_flow_learning_actief
+            state: 'on'
+        then:
+          - variables:
+              n608: "{{ states('input_number.oq_n_' ~ klasse ~ '_608') | int(0) }}"
+              n555: "{{ states('input_number.oq_n_' ~ klasse ~ '_555') | int(0) }}"
+              n500: "{{ states('input_number.oq_n_' ~ klasse ~ '_500') | int(0) }}"
+              min_n: "{{ [n608, n555, n500] | min }}"
+              volgende_ipwm: >
+                {% if 6 > min_n %}
+                  {% if n608 == min_n %}608
+                  {% elif n555 == min_n %}555
+                  {% else %}500{% endif %}
+                {% else %}
+                  {{ states('sensor.oq_flowlearning_winnaar') | int(608) }}
+                {% endif %}
+          - action: number.set_value
+            target:
+              entity_id: number.openquatt_manual_ipwm
+            data:
+              value: "{{ volgende_ipwm }}"
+
+      # 4. Reset cyclus-tellers en leg nieuwe starttijd vast
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.oq_cyclus_starttijd
+        data:
+          timestamp: "{{ as_timestamp(now()) }}"
+      - action: utility_meter.calibrate
+        target:
+          entity_id:
+            - sensor.defrost_totaal_kwh_output
+            - sensor.defrost_totaal_ecarnot42
+            - sensor.defrost_totaal_toutside
+            - sensor.defrost_totaal_ecarnot_kamer
+        data:
+          value: 0
+    mode: single
