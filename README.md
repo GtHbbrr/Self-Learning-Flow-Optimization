@@ -1,6 +1,6 @@
 🇬🇧 English | [🇳🇱 Nederlands](README.nl.md)
 
-# Self-Learning Flow Optimization for OpenQuatt
+# Self-Learning Flow Optimization for OpenQuatt https://github.com/OpenQuatt/OpenQuatt
 
 ## Introduction
 A heat pump transfers its heat to the water circulating through your radiators or underfloor heating (UFH). The speed of that water flow (in liters per hour) directly affects supply temperature and electricity consumption:
