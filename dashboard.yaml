@@ -8,7 +8,7 @@ cards:
     show_header_toggle: false
     entities:
       - entity: input_boolean.oq_flow_learning_actief
-        name: Actief testen (wisselen na defrost of 90m)
+        name: Actief testen (wisselt verschillende flow rates na iedere defrost of 90m)
       - entity: sensor.oq_flowlearning_winnaar
         name: Huidige statistische winnaar
       - entity: sensor.defrost_eta_ii_kamer_prc
