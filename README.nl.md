@@ -1,6 +1,7 @@
 [🇬🇧 English](README.md) | 🇳🇱 Nederlands
 
 # Zelflerende Flow-optimalisatie voor OpenQuatt
+https://github.com/OpenQuatt/OpenQuatt
 
 ## Inleiding
 Een warmtepomp geeft zijn warmte af aan het water dat door je radiatoren of vloerverwarming stroomt. Hoe snel dat water stroomt (de **flow**, in liter per uur), bepaalt direct hoe warm het water wordt en hoeveel stroom de installatie verbruikt:
