@@ -1,134 +1,19 @@
-# OpenQuatt Self-Learning Flow Optimization (Self-Calibrating Room Efficiency)
-# Place this file in /config/packages/openquatt_flow_learning.yaml
-
-input_boolean:
-  oq_flow_learning_actief:
-    name: "OpenQuatt Flow Learning Actief Testen"
-    icon: mdi:school
-
-input_datetime:
-  oq_cyclus_starttijd:
-    name: "OpenQuatt Starttijd Huidige Cyclus"
-    has_date: true
-    has_time: true
-
-input_number:
-  oq_baseline_factor:
-    name: "OpenQuatt Baseline Kalibratiefactor"
-    min: 0
-    max: 5
-    step: 0.0001
-
-  # --- HIGH LOAD BUCKET (> 3.2 kW) ---
-  oq_eta_hoog_608:
-    name: "Room Efficiency High 608 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-  oq_eta_hoog_555:
-    name: "Room Efficiency High 555 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-  oq_eta_hoog_500:
-    name: "Room Efficiency High 500 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-
-  oq_m2_hoog_608:
-    name: "Welford M2 High 608"
-    min: 0
-    max: 10000
-    step: 0.0001
-  oq_m2_hoog_555:
-    name: "Welford M2 High 555"
-    min: 0
-    max: 10000
-    step: 0.0001
-  oq_m2_hoog_500:
-    name: "Welford M2 High 500"
-    min: 0
-    max: 10000
-    step: 0.0001
-
-  oq_n_hoog_608:
-    name: "Cycles High 608 iPWM"
-    min: 0
-    max: 500
-    step: 1
-  oq_n_hoog_555:
-    name: "Cycles High 555 iPWM"
-    min: 0
-    max: 500
-    step: 1
-  oq_n_hoog_500:
-    name: "Cycles High 500 iPWM"
-    min: 0
-    max: 500
-    step: 1
-
-  # --- LOW/MID LOAD BUCKET (<= 3.2 kW) ---
-  oq_eta_laag_608:
-    name: "Room Efficiency Low/Mid 608 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-  oq_eta_laag_555:
-    name: "Room Efficiency Low/Mid 555 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-  oq_eta_laag_500:
-    name: "Room Efficiency Low/Mid 500 iPWM"
-    min: 0
-    max: 150
-    step: 0.01
-    unit_of_measurement: "%"
-
-  oq_m2_laag_608:
-    name: "Welford M2 Low/Mid 608"
-    min: 0
-    max: 10000
-    step: 0.0001
-  oq_m2_laag_555:
-    name: "Welford M2 Low/Mid 555"
-    min: 0
-    max: 10000
-    step: 0.0001
-  oq_m2_laag_500:
-    name: "Welford M2 Low/Mid 500"
-    min: 0
-    max: 10000
-    step: 0.0001
-
-  oq_n_laag_608:
-    name: "Cycles Low/Mid 608 iPWM"
-    min: 0
-    max: 500
-    step: 1
-  oq_n_laag_555:
-    name: "Cycles Low/Mid 555 iPWM"
-    min: 0
-    max: 500
-    step: 1
-  oq_n_laag_500:
-    name: "Cycles Low/Mid 500 iPWM"
-    min: 0
-    max: 500
-    step: 1
 sensor:
+  # --- RIEMANN SOM INTEGRATIES VOOR CYCLUS-ENERGIE & TEMPERATUUR ---
   - platform: integration
-    source: sensor.modbus_hp1_heat_power
-    name: "OQ_FlowLearning_kWh_Output"
-    unique_id: oq_flowlearning_kwh_output
+    source: sensor.heating_power
+    name: "Quatt_totaal_kwh_output"
+    unique_id: quatt_totaal_kwh_output
     unit_prefix: k
     round: 4
+    method: left
+
+  - platform: integration
+    source: sensor.pcarnot_42
+    name: "Ecarnot42_totaal_kwh"
+    unique_id: ecarnot42_totaal_kwh
+    unit_prefix: k
+    round: 3
     method: left
 
   - platform: integration
@@ -139,48 +24,174 @@ sensor:
     round: 4
     method: left
 
+  - platform: integration
+    source: sensor.openquatt_hp1_outside_temperature
+    name: "Toutside_integraal"
+    unique_id: toutside_integraal
+    unit_time: h
+    round: 3
+    method: left
+
 utility_meter:
-  oq_cyclus_kwh_output:
-    source: sensor.oq_flowlearning_kwh_output
+  defrost_totaal_kwh_output:
+    source: sensor.quatt_totaal_kwh_output
+  defrost_totaal_ecarnot42:
+    source: sensor.ecarnot42_totaal_kwh
+  defrost_totaal_toutside:
+    source: sensor.toutside_integraal
   defrost_totaal_ecarnot_kamer:
     source: sensor.ecarnot_kamer_totaal_kwh
 
 template:
   - sensor:
+      # --- ELEKTRISCH & THERMISCH VERMOGEN ---
+      - name: "electric_power"
+        unique_id: oq_electric_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set standby_power = 5.150232354845286 %}
+          {% set voltage = states('sensor.openquatt_hp1_ac_voltage') | float(0) %}
+          {% set current = states('sensor.openquatt_hp1_ac_current') | float(0) %}
+          {% set fan_speed = states('sensor.openquatt_hp1_fan_speed') | float(0) %}
+          {% set pump_power = states('sensor.openquatt_hp1_pump_power') | float(0) if is_state('binary_sensor.openquatt_hp1_dc_pump_relay', 'on') else 0 %}
+          {% set bottom_plate_heater = 150.06430841218332 if is_state('binary_sensor.openquatt_hp1_bottom_plate_heater', 'on') else 0 %}
+          {% set crank_case_heater = 40 if is_state('binary_sensor.openquatt_hp1_crankcase_heater', 'on') else 0 %}
+          {% set comp_calibration = 1.1240096401010435 %}
+          {% set fan_calibration = -0.04858859969715763 %}
+          {{ (standby_power + voltage * current * comp_calibration + fan_speed * fan_calibration + pump_power + bottom_plate_heater + crank_case_heater) | round(2) }}
+
+      - name: "HP1_Proxy_Flowrate_iPWM"
+        unique_id: hp1_proxy_flowrate_ipwm
+        unit_of_measurement: "L/h"
+        state_class: measurement
+        state: >
+          {% set fb = states('sensor.openquatt_hp1_pump_ipwm_feedback') | float(0) %}
+          {% set a = 2.58 %}
+          {% set b = -25.4 %}
+          {% if fb > 100 and fb < 850 %}
+            {{ max(0, (a * fb + b)) | round(0) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "HP1_Proxy_Flowrate_iPWM_Command"
+        unique_id: hp1_proxy_flowrate_ipwm_command
+        unit_of_measurement: "L/h"
+        state_class: measurement
+        state: >
+          {% set cmd = states('sensor.openquatt_hp1_pump_ipwm_command') | float(0) %}
+          {% set a = -1.462 %}
+          {% set b = 1338.0 %}
+          {% if cmd > 100 and cmd < 850 %}
+            {{ max(0, (a * cmd + b)) | round(0) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "heating_power"
+        unique_id: oq_heating_power
+        device_class: "power"
+        unit_of_measurement: "W"
+        state_class: measurement
+        state: >
+          {% set flow = states('sensor.hp1_proxy_flowrate_ipwm_command') | float(0) %}
+          {% set Tout = states('sensor.openquatt_hp1_water_out_temperature') | float(0) %}
+          {% set Tin = states('sensor.openquatt_hp1_water_in_temperature') | float(0) %}
+          {{ max(0, (flow * (Tout - Tin) * 1.153724)) | round(0, default=0) }}
+
+      # --- CARNOT & EXERGETISCH RENDEMENT (ETA_II) ---
+      - name: "Pcarnot_42"
+        unique_id: pcarnot_42_watt
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set power_in = states('sensor.electric_power') | float(0) %}
+          {% set t_aanvoer = states('sensor.openquatt_hp1_water_out_temperature') | float(32) %}
+          {% set t_buiten = states('sensor.openquatt_hp1_outside_temperature') | float(5) %}
+          {% set freq = states('sensor.openquatt_hp1_compressor_frequency') | float(0) %}
+          {% set tabel = [
+            [30, 0.415], [39, 0.418], [49, 0.418], [55, 0.416], [61, 0.412],
+            [67, 0.405], [72, 0.398], [79, 0.386], [85, 0.375], [90, 0.365]
+          ] %}
+          {% set ns = namespace(factor=tabel[0][1]) %}
+          {% if freq >= tabel[-1][0] %}
+            {% set ns.factor = tabel[-1][1] %}
+          {% elif freq > tabel[0][0] %}
+            {% for i in range(tabel | length - 1) %}
+              {% set f0, c0 = tabel[i] %}
+              {% set f1, c1 = tabel[i + 1] %}
+              {% if freq >= f0 and freq <= f1 %}
+                {% set ns.factor = c0 + (freq - f0) * (c1 - c0) / (f1 - f0) %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {% if power_in > 50 and freq > 0 and t_aanvoer > (t_buiten + 1) %}
+            {% set carnot_cop = (t_aanvoer + 273.15) / (t_aanvoer - t_buiten) %}
+            {{ (power_in * carnot_cop * ns.factor) | round(2) }}
+          {% else %}
+            0
+          {% endif %}
+
+      - name: "defrost_cop_carnot42_prc"
+        unique_id: defrost_cop_carnot42_prc
+        unit_of_measurement: "%"
+        state_class: measurement
+        state: >
+          {% set echte_warmte = states('sensor.defrost_totaal_kwh_output') | float(0) %}
+          {% set doel_warmte = states('sensor.defrost_totaal_ecarnot42') | float(0) %}
+          {% if doel_warmte > 0.05 %}
+            {% set score = (echte_warmte / doel_warmte) * 100 %}
+            {% if score < -50 or score > 150 %}
+              100.0
+            {% else %}
+              {{ score | round(1) }}
+            {% endif %}
+          {% else %}
+            100.0
+          {% endif %}
       - name: "Pcarnot_kamer_100"
         unique_id: pcarnot_kamer_100
         unit_of_measurement: "W"
         device_class: power
         state_class: measurement
         state: >
-          {% set p_el = states('sensor.modbus_hp1_power_input') | float(0) %}
-          {% set t_kamer = states('sensor.modbus_room_temperature_selected') | float(19.5) %}
-          {% set t_buiten = states('sensor.modbus_hp1_outside_temperature') | float(0.0) %}
-          {% set freq = states('sensor.modbus_hp1_compressor_frequency') | float(0) %}
-
+          {% set p_el = states('sensor.electric_power') | float(0) %}
+          {% set t_kamer = states('sensor.openquatt_room_temperature_selected') | float(19.5) %}
+          {% set t_buiten = states('sensor.openquatt_hp1_outside_temperature') | float(0.0) %}
+          {% set freq = states('sensor.openquatt_hp1_compressor_frequency') | float(0) %}
+          {% set t_ref = t_kamer + 25.0 %}
           {% set table = [
             (30, 0.415), (35, 0.420), (43, 0.425), (49, 0.425), (56, 0.415),
             (63, 0.405), (71, 0.395), (79, 0.385), (84, 0.375), (90, 0.365)
           ] %}
-          {% if freq <= table %}
-            {% set f_odu = table %}
-          {% elif freq >= table[-1] %}
-            {% set f_odu = table[-1] %}
+          {% set eerste = table | first %}
+          {% set laatste = table | last %}
+          {% if eerste[0] >= freq %}
+            {% set f_odu = eerste[1] %}
+          {% elif freq >= laatste[0] %}
+            {% set f_odu = laatste[1] %}
           {% else %}
             {% set ns = namespace(factor=0.415) %}
-            {% for i in range(table|length - 1) %}
-              {% set f1, c1 = table[i] %}
-              {% set f2, c2 = table[i+1] %}
-              {% if freq >= f1 and freq <= f2 %}
-                {% set ns.factor = c1 + (freq - f1) * (c2 - c1) / (f2 - f1) %}
+            {% for punt in table %}
+              {% set idx = loop.index0 %}
+              {% if (table | length - 1) > idx %}
+                {% set f1 = table[idx][0] %}
+                {% set c1 = table[idx][1] %}
+                {% set f2 = table[idx + 1][0] %}
+                {% set c2 = table[idx + 1][1] %}
+                {% if freq >= f1 and f2 >= freq %}
+                  {% set ns.factor = c1 + (freq - f1) * (c2 - c1) / (f2 - f1) %}
+                {% endif %}
               {% endif %}
             {% endfor %}
             {% set f_odu = ns.factor %}
           {% endif %}
-
-          {% if p_el > 50 and freq > 0 and t_kamer > (t_buiten + 2.0) %}
-            {% set carnot_kamer = ((t_kamer + 273.15) / (t_kamer - t_buiten)) * f_odu %}
-            {{ (p_el * carnot_kamer) | round(2) }}
+          {% if p_el > 50 and freq > 0 and t_ref > (t_buiten + 2.0) %}
+            {% set doel_cop = ((t_ref + 273.15) / (t_ref - t_buiten)) * f_odu %}
+            {{ (p_el * doel_cop) | round(2) }}
           {% else %}
             0
           {% endif %}
@@ -190,22 +201,20 @@ template:
         unit_of_measurement: "%"
         state_class: measurement
         state: >
-          {% set q_echt = states('sensor.oq_cyclus_kwh_output') | float(0) %}
+          {% set q_echt = states('sensor.defrost_totaal_kwh_output') | float(0) %}
           {% set q_carnot_kamer = states('sensor.defrost_totaal_ecarnot_kamer') | float(0) %}
-          {% set k_base = states('input_number.oq_baseline_factor') | float(0) %}
           {% if q_carnot_kamer > 0.1 and q_echt > 0.1 %}
-            {% set ruw = q_echt / q_carnot_kamer %}
-            {% set schaal = k_base if k_base > 0.1 else ruw %}
-            {{ ((ruw / schaal) * 100) | round(2) }}
+            {{ ((q_echt / q_carnot_kamer) * 100) | round(2) }}
           {% else %}
             0
           {% endif %}
 
+      # --- ZELFLERENDE WINNAAR-BEPALING (WELFORD STATISTIEK) ---
       - name: "OQ_FlowLearning_Winnaar"
         unique_id: oq_flowlearning_winnaar
         unit_of_measurement: "iPWM"
         state: >
-          {% set p_th = states('sensor.modbus_hp1_heat_power') | float(0) %}
+          {% set p_th = states('sensor.openquatt_hp1_heat_power') | float(0) %}
           {% set k = 'hoog' if p_th > 3200 else 'laag' %}
           {% set e608 = states('input_number.oq_eta_' ~ k ~ '_608') | float(0) %}
           {% set e555 = states('input_number.oq_eta_' ~ k ~ '_555') | float(0) %}
@@ -232,141 +241,122 @@ template:
           se_hoog_608: "{{ (((states('input_number.oq_m2_hoog_608')|float(0)) / ([states('input_number.oq_n_hoog_608')|int(0) * (states('input_number.oq_n_hoog_608')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
           se_hoog_555: "{{ (((states('input_number.oq_m2_hoog_555')|float(0)) / ([states('input_number.oq_n_hoog_555')|int(0) * (states('input_number.oq_n_hoog_555')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
           se_hoog_500: "{{ (((states('input_number.oq_m2_hoog_500')|float(0)) / ([states('input_number.oq_n_hoog_500')|int(0) * (states('input_number.oq_n_hoog_500')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
-automation:
-  - id: openquatt_flow_learning_cycle_reset
-    alias: "OpenQuatt Flow Learning - Evaluate & Step at Defrost or 90m"
-    description: "Integrates cycle Room Efficiency (defrost-to-defrost or 90m window), updates Welford statistics, and selects next test iPWM."
-    triggers:
-      - trigger: state
-        entity_id: binary_sensor.modbus_hp1_bottom_plate_heater
-        to: "on"
-      - trigger: state
-        entity_id: binary_sensor.modbus_hp1_4_way_valve
-        to: "on"
-      - trigger: template
-        value_template: >
-          {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
-          {{ start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.modbus_working_mode', 'Heating') }}
-    conditions:
-      - condition: template
-        value_template: >
-          {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
-          {% set is_defrost = is_state('binary_sensor.modbus_hp1_defrost', 'on') %}
-          {% set is_90min = start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.modbus_working_mode', 'Heating') %}
-          {{ is_defrost or is_90min }}
-      - condition: template
-        value_template: >
-          {{ this.attributes.last_triggered is none or (as_timestamp(now()) - as_timestamp(this.attributes.last_triggered)) > 600 }}
-    actions:
-      - variables:
-          q_echt: "{{ states('sensor.oq_cyclus_kwh_output') | float(0) }}"
-          q_carnot_kamer: "{{ states('sensor.defrost_totaal_ecarnot_kamer') | float(0) }}"
-          k_base: "{{ states('input_number.oq_baseline_factor') | float(0) }}"
-          start_ts: "{{ state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) }}"
-          duur_minuten: >
-            {% if start_ts > 0 %}
-              {{ ((as_timestamp(now()) - start_ts) / 60) | round(0) | int }}
-            {% else %}
-              0
-            {% endif %}
-          gem_vermogen_w: >
-            {% if duur_minuten > 0 %}
-              {{ (q_echt * 1000 / (duur_minuten / 60)) | round(0) | int }}
-            {% else %}
-              0
-            {% endif %}
-          ipwm_nu: "{{ states('number.modbus_manual_ipwm') | int(608) }}"
-          stap: >
-            {% if ipwm_nu >= 580 %}608
-            {% elif ipwm_nu >= 525 %}555
-            {% else %}500{% endif %}
-          klasse: "{{ 'hoog' if gem_vermogen_w > 3200 else 'laag' }}"
+          se_laag_608: "{{ (((states('input_number.oq_m2_laag_608')|float(0)) / ([states('input_number.oq_n_laag_608')|int(0) * (states('input_number.oq_n_laag_608')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
+          se_laag_555: "{{ (((states('input_number.oq_m2_laag_555')|float(0)) / ([states('input_number.oq_n_laag_555')|int(0) * (states('input_number.oq_n_laag_555')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
+          se_laag_500: "{{ (((states('input_number.oq_m2_laag_500')|float(0)) / ([states('input_number.oq_n_laag_500')|int(0) * (states('input_number.oq_n_laag_500')|int(0) - 1), 1]|max)) ** 0.5) | round(3) }}"
 
-      - if:
-          - condition: template
-            value_template: "{{ duur_minuten >= 35 and 180 >= duur_minuten and q_carnot_kamer > 0.1 and q_echt > 0.1 and 0.1 > k_base }}"
-        then:
-          - action: input_number.set_value
-            target:
-              entity_id: input_number.oq_baseline_factor
-            data:
-              value: "{{ (q_echt / q_carnot_kamer) | round(4) }}"
+input_boolean:
+  oq_flow_learning_actief:
+    name: "OpenQuatt Flow Learning Actief Testen"
+    icon: mdi:school
 
-      - variables:
-          k_actueel: "{{ states('input_number.oq_baseline_factor') | float(0) }}"
-          eta_ii_kamer: >
-            {% if q_carnot_kamer > 0.1 and q_echt > 0.1 and k_actueel > 0.1 %}
-              {{ (((q_echt / q_carnot_kamer) / k_actueel) * 100) | round(2) }}
-            {% else %}
-              0
-            {% endif %}
+input_datetime:
+  oq_cyclus_starttijd:
+    name: "OpenQuatt Starttijd Huidige Cyclus"
+    has_date: true
+    has_time: true
 
-      - if:
-          - condition: template
-            value_template: "{{ duur_minuten >= 35 and 180 >= duur_minuten and eta_ii_kamer > 60 and 140 > eta_ii_kamer }}"
-        then:
-          - variables:
-              n_ent: "input_number.oq_n_{{ klasse }}_{{ stap }}"
-              eta_ent: "input_number.oq_eta_{{ klasse }}_{{ stap }}"
-              m2_ent: "input_number.oq_m2_{{ klasse }}_{{ stap }}"
-              oud_n: "{{ states(n_ent) | int(0) }}"
-              oud_mean: "{{ states(eta_ent) | float(0) }}"
-              oud_m2: "{{ states(m2_ent) | float(0) }}"
-              nieuw_n: "{{ oud_n + 1 }}"
-              delta1: "{{ eta_ii_kamer - oud_mean }}"
-              nieuw_mean: "{{ oud_mean + (delta1 / nieuw_n) }}"
-              delta2: "{{ eta_ii_kamer - nieuw_mean }}"
-              nieuw_m2: "{{ oud_m2 + (delta1 * delta2) }}"
-          - action: input_number.set_value
-            target:
-              entity_id: "{{ n_ent }}"
-            data:
-              value: "{{ nieuw_n }}"
-          - action: input_number.set_value
-            target:
-              entity_id: "{{ eta_ent }}"
-            data:
-              value: "{{ nieuw_mean | round(3) }}"
-          - action: input_number.set_value
-            target:
-              entity_id: "{{ m2_ent }}"
-            data:
-              value: "{{ nieuw_m2 | round(4) }}"
+input_number:
+  # --- KLASSE HOOG (gem. cyclusvermogen > 3.200 W) ---
+  oq_eta_hoog_608:
+    name: "Eta_II Hoog 608 iPWM (~435 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
+  oq_eta_hoog_555:
+    name: "Eta_II Hoog 555 iPWM (~525 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
+  oq_eta_hoog_500:
+    name: "Eta_II Hoog 500 iPWM (~605 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
 
-      - if:
-          - condition: state
-            entity_id: input_boolean.oq_flow_learning_actief
-            state: "on"
-        then:
-          - variables:
-              n608: "{{ states('input_number.oq_n_' ~ klasse ~ '_608') | int(0) }}"
-              n555: "{{ states('input_number.oq_n_' ~ klasse ~ '_555') | int(0) }}"
-              n500: "{{ states('input_number.oq_n_' ~ klasse ~ '_500') | int(0) }}"
-              min_n: "{{ [n608, n555, n500] | min }}"
-              volgende_ipwm: >
-                {% if 6 > min_n %}
-                  {% if n608 == min_n %}608
-                  {% elif n555 == min_n %}555
-                  {% else %}500{% endif %}
-                {% else %}
-                  {{ states('sensor.oq_flowlearning_winnaar') | int(608) }}
-                {% endif %}
-          - action: number.set_value
-            target:
-              entity_id: number.modbus_manual_ipwm
-            data:
-              value: "{{ volgende_ipwm }}"
+  oq_m2_hoog_608:
+    name: "Welford M2 Hoog 608"
+    min: 0
+    max: 10000
+    step: 0.0001
+  oq_m2_hoog_555:
+    name: "Welford M2 Hoog 555"
+    min: 0
+    max: 10000
+    step: 0.0001
+  oq_m2_hoog_500:
+    name: "Welford M2 Hoog 500"
+    min: 0
+    max: 10000
+    step: 0.0001
 
-      - action: input_datetime.set_datetime
-        target:
-          entity_id: input_datetime.oq_cyclus_starttijd
-        data:
-          timestamp: "{{ as_timestamp(now()) }}"
-      - action: utility_meter.calibrate
-        target:
-          entity_id:
-            - sensor.oq_cyclus_kwh_output
-            - sensor.defrost_totaal_ecarnot_kamer
-        data:
-          value: 0
-    mode: single
+  oq_n_hoog_608:
+    name: "Cycli Hoog 608 iPWM"
+    min: 0
+    max: 500
+    step: 1
+  oq_n_hoog_555:
+    name: "Cycli Hoog 555 iPWM"
+    min: 0
+    max: 500
+    step: 1
+  oq_n_hoog_500:
+    name: "Cycli Hoog 500 iPWM"
+    min: 0
+    max: 500
+    step: 1
+
+  # --- KLASSE LAAG/MIDDEN (gem. cyclusvermogen <= 3.200 W) ---
+  oq_eta_laag_608:
+    name: "Eta_II Laag/Mid 608 iPWM (~435 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
+  oq_eta_laag_555:
+    name: "Eta_II Laag/Mid 555 iPWM (~525 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
+  oq_eta_laag_500:
+    name: "Eta_II Laag/Mid 500 iPWM (~605 L/u)"
+    min: 0
+    max: 150
+    step: 0.01
+    unit_of_measurement: "%"
+
+  oq_m2_laag_608:
+    name: "Welford M2 Laag 608"
+    min: 0
+    max: 10000
+    step: 0.0001
+  oq_m2_laag_555:
+    name: "Welford M2 Laag 555"
+    min: 0
+    max: 10000
+    step: 0.0001
+  oq_m2_laag_500:
+    name: "Welford M2 Laag 500"
+    min: 0
+    max: 10000
+    step: 0.0001
+
+  oq_n_laag_608:
+    name: "Cycli Laag/Mid 608 iPWM"
+    min: 0
+    max: 500
+    step: 1
+  oq_n_laag_555:
+    name: "Cycli Laag/Mid 555 iPWM"
+    min: 0
+    max: 500
+    step: 1
+  oq_n_laag_500:
+    name: "Cycli Laag/Mid 500 iPWM"
+    min: 0
+    max: 500
+    step: 1
