@@ -51,16 +51,21 @@ template:
         device_class: power
         state_class: measurement
         state: >
-          {% set standby_power = 5.150232354845286 %}
-          {% set voltage = states('sensor.openquatt_hp1_ac_voltage') | float(0) %}
-          {% set current = states('sensor.openquatt_hp1_ac_current') | float(0) %}
-          {% set fan_speed = states('sensor.openquatt_hp1_fan_speed') | float(0) %}
-          {% set pump_power = states('sensor.openquatt_hp1_pump_power') | float(0) if is_state('binary_sensor.openquatt_hp1_dc_pump_relay', 'on') else 0 %}
-          {% set bottom_plate_heater = 150.06430841218332 if is_state('binary_sensor.openquatt_hp1_bottom_plate_heater', 'on') else 0 %}
-          {% set crank_case_heater = 40 if is_state('binary_sensor.openquatt_hp1_crankcase_heater', 'on') else 0 %}
-          {% set comp_calibration = 1.1240096401010435 %}
-          {% set fan_calibration = -0.04858859969715763 %}
-          {{ (standby_power + voltage * current * comp_calibration + fan_speed * fan_calibration + pump_power + bottom_plate_heater + crank_case_heater) | round(2) }}
+          {% set oq_in = states('sensor.openquatt_hp1_power_input') %}
+          {% if oq_in not in ['unknown', 'unavailable', 'none'] %}
+            {{ oq_in | float(0) | round(2) }}
+          {% else %}
+            {% set standby_power = 5.150232354845286 %}
+            {% set voltage = states('sensor.openquatt_hp1_ac_voltage') | float(0) %}
+            {% set current = states('sensor.openquatt_hp1_ac_current') | float(0) %}
+            {% set fan_speed = states('sensor.openquatt_hp1_fan_speed') | float(0) %}
+            {% set pump_power = states('sensor.openquatt_hp1_pump_power') | float(0) if is_state('binary_sensor.openquatt_hp1_dc_pump_relay', 'on') else 0 %}
+            {% set bottom_plate_heater = 150.06430841218332 if is_state('binary_sensor.openquatt_hp1_bottom_plate_heater', 'on') else 0 %}
+            {% set crank_case_heater = 40 if is_state('binary_sensor.openquatt_hp1_crankcase_heater', 'on') else 0 %}
+            {% set comp_calibration = 1.1240096401010435 %}
+            {% set fan_calibration = -0.04858859969715763 %}
+            {{ (standby_power + voltage * current * comp_calibration + fan_speed * fan_calibration + pump_power + bottom_plate_heater + crank_case_heater) | round(2) }}
+          {% endif %}
 
       - name: "HP1_Proxy_Flowrate_iPWM"
         unique_id: hp1_proxy_flowrate_ipwm
@@ -100,7 +105,6 @@ template:
           {% set Tout = states('sensor.openquatt_hp1_water_out_temperature') | float(0) %}
           {% set Tin = states('sensor.openquatt_hp1_water_in_temperature') | float(0) %}
           {{ max(0, (flow * (Tout - Tin) * 1.153724)) | round(0, default=0) }}
-
       # --- CARNOT & EXERGETISCH RENDEMENT (ETA_II) ---
       - name: "Pcarnot_42"
         unique_id: pcarnot_42_watt
@@ -152,6 +156,7 @@ template:
           {% else %}
             100.0
           {% endif %}
+
       - name: "Pcarnot_kamer_100"
         unique_id: pcarnot_kamer_100
         unit_of_measurement: "W"
@@ -360,7 +365,6 @@ input_number:
     min: 0
     max: 500
     step: 1
-
 automation:
   - id: '1779999999001'
     alias: Reset Defrost COP Carnot & Flow Learning bij start defrost
@@ -375,13 +379,13 @@ automation:
       - trigger: template
         value_template: >
           {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
-          {{ start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.openquatt_working_mode', 'Heating') }}
+          {{ start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('text_sensor.openquatt_hp1_working_mode_label', 'Heating') }}
     conditions:
       - condition: template
         value_template: >
           {% set start_ts = state_attr('input_datetime.oq_cyclus_starttijd', 'timestamp') | float(0) %}
           {% set is_defrost = is_state('binary_sensor.openquatt_hp1_defrost', 'on') %}
-          {% set is_90min = start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('select.openquatt_working_mode', 'Heating') %}
+          {% set is_90min = start_ts > 0 and (as_timestamp(now()) - start_ts) >= 5400 and is_state('text_sensor.openquatt_hp1_working_mode_label', 'Heating') %}
           {{ is_defrost or is_90min }}
       - condition: template
         value_template: >
@@ -477,6 +481,11 @@ automation:
                 {% else %}
                   {{ states('sensor.oq_flowlearning_winnaar') | int(608) }}
                 {% endif %}
+          - action: select.select_option
+            target:
+              entity_id: select.openquatt_flow_control_mode
+            data:
+              option: "Manual PWM"
           - action: number.set_value
             target:
               entity_id: number.openquatt_manual_ipwm
